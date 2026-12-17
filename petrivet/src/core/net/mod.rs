@@ -1,11 +1,12 @@
 use crate::core::net::idx_set::PlaceIdxSet;
 use crate::core::net::siphon_trap::maximal_siphon_in;
 use crate::core::state_space::TokenOps;
+use crate::core::scc::strongly_connected_components;
 use crate::core::system::marking::IdxMarking;
 use crate::net::class::NetClass;
 use incidence::IdxIncidenceMatrix;
 use petgraph::Graph;
-use petgraph::algo::{dijkstra, tarjan_scc};
+use petgraph::algo::dijkstra;
 use petgraph::graph::NodeIndex;
 use petgraph::visit::{EdgeRef, NodeFiltered};
 
@@ -178,7 +179,7 @@ impl DenseNet {
             IdxNode::Place(p_idx) => marking[p_idx] == 0,
             IdxNode::Transition(_) => true,
         });
-        tarjan_scc(&unmarked_subgraph)
+        strongly_connected_components(&unmarked_subgraph)
             .into_iter()
             .filter(|scc| scc.len() > 1)
             .flat_map(IntoIterator::into_iter)

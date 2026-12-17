@@ -496,7 +496,8 @@ impl NetBuilder {
                 graph.add_edge(from, to, ());
             });
 
-        let is_strongly_connected = petgraph::algo::tarjan_scc(&graph).len() == 1;
+        let is_strongly_connected =
+            crate::core::scc::strongly_connected_components(&graph).len() == 1;
         let incidence_matrix =
             IdxIncidenceMatrix::from_preset_and_postset(self.places.len(), &preset_t, &postset_t);
 

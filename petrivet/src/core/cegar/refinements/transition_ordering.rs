@@ -1,10 +1,10 @@
 use crate::core::cegar::CegarProblem;
 use crate::core::cegar::lemma::IdxLemma;
 use crate::core::net::{DenseNet, IdxNode, PlaceIdx, TransitionIdx};
+use crate::core::scc::strongly_connected_components;
 use crate::core::solver::SmtSolver;
 use crate::core::system::marking::IdxMarking;
 use ahash::{HashMap, HashMapExt};
-use petgraph::algo::tarjan_scc;
 use petgraph::graph::NodeIndex;
 use petgraph::prelude::EdgeRef;
 use petgraph::visit::{EdgeFiltered, IntoEdgeReferences};
@@ -43,7 +43,7 @@ impl TransitionOrderingRule {
             }
         });
 
-        let scc_id: HashMap<NodeIndex, usize> = tarjan_scc(&subgraph)
+        let scc_id: HashMap<NodeIndex, usize> = strongly_connected_components(&subgraph)
             .into_iter()
             .enumerate()
             .flat_map(|(i, members)| members.into_iter().map(move |n| (n, i)))
@@ -202,6 +202,24 @@ mod tests {
                     p_idx: net.mapping.place_idx(s1).expect("place in built net")
                 })
         );
+    }
+
+    /// The search for cycles must not recurse over the net: on this long unmarked ring, a recursive
+    /// search overflows the stack, which aborts the process (the test thread has 2 MiB).
+    #[test]
+    fn finds_a_very_long_cycle() {
+        const LENGTH: usize = 20_000;
+        let mut b = NetBuilder::new();
+        let places: Vec<_> = (0..LENGTH).map(|_| b.add_place()).collect();
+        for i in 0..LENGTH {
+            let t = b.add_transition();
+            b.add_arcs((places[i], t, places[(i + 1) % LENGTH]));
+        }
+        let net = b.build().unwrap();
+        let m0 = net.mapping.idx_marking(Marking::from([]));
+        let refinement = TransitionOrderingRule::check(&net.dense_net, &m0)
+            .expect("the whole ring is one cycle");
+        assert_eq!(refinement.cyclic_dependencies.len(), LENGTH);
     }
 
     /// If the "escape route" place starts sufficiently marked for *everyone* that needs it, no

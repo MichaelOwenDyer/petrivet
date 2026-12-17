@@ -271,41 +271,34 @@ impl DenseNet {
         &self,
         marking: &IdxMarking<u32>,
     ) -> Vec<LivenessLevel> {
-        /// Perform a depth-first search through the net from a given transition,
-        /// recording L0-liveness if there has been no marked place on the path so far,
-        /// and L1-liveness if there has been and the transition is not already marked L0.
-        fn dfs_finite_pathways(
-            net: &DenseNet,
-            marking: &IdxMarking<u32>,
-            t_idx: TransitionIdx,
-            marked: bool,
-            liveness: &mut [LivenessLevel],
-        ) {
-            match liveness[t_idx] {
-                LivenessLevel::L0 => return,
-                LivenessLevel::L1 if marked => return,
-                _ => {
-                    liveness[t_idx] = if marked {
-                        LivenessLevel::L1
-                    } else {
-                        LivenessLevel::L0
-                    };
-                }
-            }
-            for &p_idx in &net.postset_t[t_idx] {
-                let marked = marked || marking[p_idx] > 0;
-                let Some(&next_t_idx) = net.postset_p[p_idx].first() else {
-                    continue;
-                };
-                dfs_finite_pathways(net, marking, next_t_idx, marked, liveness);
-            }
-        }
-
         // all transitions in an unmarked circuit are L0,
         // and all transitions downstream from them are at most L1. the rest are L4.
         let mut liveness = vec![LivenessLevel::L4; self.transition_count()];
-        for t_idx in self.transitions_on_unmarked_circuits(marking) {
-            dfs_finite_pathways(self, marking, t_idx, false, &mut liveness);
+
+        // Depth-first search downstream from the unmarked circuits. Each entry is a transition and
+        // whether there has been a marked place on the path to it: L1 if so, L0 if not.
+        // A transition is only visited again if its level drops from L1 to L0, so at most twice.
+        // The stack is explicit because paths can be as long as the net, and a recursive search
+        // would overflow the call stack, which aborts the process.
+        let mut stack: Vec<(TransitionIdx, bool)> = self
+            .transitions_on_unmarked_circuits(marking)
+            .map(|t_idx| (t_idx, false))
+            .collect();
+        while let Some((t_idx, marked)) = stack.pop() {
+            let level = if marked {
+                LivenessLevel::L1
+            } else {
+                LivenessLevel::L0
+            };
+            if liveness[t_idx] <= level {
+                continue;
+            }
+            liveness[t_idx] = level;
+            for &p_idx in &self.postset_t[t_idx] {
+                if let Some(&next_t_idx) = self.postset_p[p_idx].first() {
+                    stack.push((next_t_idx, marked || marking[p_idx] > 0));
+                }
+            }
         }
         liveness
     }
